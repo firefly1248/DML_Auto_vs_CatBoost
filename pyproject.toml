@@ -1,0 +1,25 @@
+[project]
+name = "dml-auto-vs-catboost"
+version = "0.1.0"
+description = "Benchmark comparing DML-Auto vs DML-CatBoost for CATE estimation on causal inference datasets"
+requires-python = ">=3.11"
+dependencies = [
+    "catboost>=1.2.10",
+    "causalml>=0.16.0",
+    "dowhy>=0.12",
+    "econml>=0.16.0",
+    "joblib>=1.5.3",
+    "loguru>=0.7.3",
+    "numpy>=2.4.3",
+    "optuna>=4.8.0",
+    "pandas>=3.0.1",
+    "requests>=2.32.5",
+    "scikit-learn>=1.6.1",
+    "scipy>=1.17.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "pytest-cov>=7.1.0",
+]

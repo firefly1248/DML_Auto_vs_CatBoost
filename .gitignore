@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# uv / virtual env
+.venv
+.python-version
+
+# Data — large files downloaded at runtime, not committed
+data/ihdp/
+data/twins/
+data/jobs/
+data/packt/
+
+# Results — raw CSVs can be huge; commit only figures and tables
+results/raw/
+results/coverage/
+
+# Jupyter
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
