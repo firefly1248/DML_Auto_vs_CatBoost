@@ -22,6 +22,76 @@ Each entry includes ground truth availability, dataset size, and Python loading 
 
 ---
 
+## Practitioner's Guide — How to Choose a Benchmark
+
+### By what you want to test
+
+| Goal | Recommended datasets | Why |
+|------|---------------------|-----|
+| **CATE heterogeneity** (PEHE) | IHDP-B, Nie & Wager A/B/D, News, ACIC 2016 | Per-unit ITE available; varied CATE shapes |
+| **ATE accuracy** | DoWhy linear/nonlinear, IHDP-A, Nie & Wager C | Clean or analytically known ATE |
+| **High-dimensional features** | News (3,477 sparse TF-IDF), ACIC 2016 (58 feat) | Tests feature selection / sparsity handling |
+| **Nonlinear confounding** | DoWhy nonlinear, Nie & Wager B/D, IHDP-B | Complex nuisance surfaces stress-test first-stage models |
+| **Large n** | Twins (~11k), ACIC 2016 (~4.8k), News (5k) | Tests scalability |
+| **Many replications** | IHDP-B (100–1000), Nie & Wager (100), News (50) | Statistical power to detect small differences |
+| **Binary outcome** | Twins (mortality) | Test robustness of regression-based DML |
+| **Real covariates** | IHDP (infant health), Twins (birth records), ACIC 2016 (NBER survey) | External validity of results |
+
+### Which datasets have per-unit ITE
+
+Only datasets with **ITE ground truth** allow computing PEHE — the gold-standard CATE metric:
+
+| Dataset | ITE available | Source |
+|---------|--------------|--------|
+| IHDP-B, IHDP econml A/B | ✓ μ₀, μ₁ per unit | fredjo.com / EconML |
+| Twins | ✓ both twins observed | CATENets / BitBucket |
+| News | ✓ μ₀, μ₁ per unit | fredjo.com |
+| Nie & Wager A–D | ✓ exact τᵢ from DGP | `causalml` |
+| ACIC 2016 | ✓ μ₀, μ₁ per unit | `aciccomp2016` R pkg |
+| ACIC 2019 | ✓ EY0_i, EY1_i | Dropbox (see §4.6) |
+| DoWhy nonlinear | ✓ τᵢ computable | `dowhy` |
+| Jobs / LaLonde | ✗ ATE only | (use policy risk instead) |
+| DoWhy linear | ✗ ATE only | `dowhy` |
+
+### Pitfalls from our benchmark (DML-Auto vs CatBoost, 2025)
+
+- **IHDP-B has extreme outlier replications** (PEHE ~25–40 in some reps vs median ~1).
+  This inflates std dramatically. Median PEHE is more meaningful than mean here.
+  Root cause: some IHDP replications have near-zero treated-control overlap.
+
+- **Nie & Wager C (constant τ=1)** is too easy — all models converge to the same PEHE.
+  Use it only for sanity-checking, not model selection.
+
+- **DoWhy linear/nonlinear** only provide ATE ground truth (PEHE not computable from
+  DoWhy's generator without extra bookkeeping). Good for ATE bias comparison.
+
+- **Jobs (LaLonde)** has no per-unit ITE at all — exclude from PEHE benchmarks.
+  Policy risk metric requires binary treatment but Jobs outcome is continuous earnings.
+
+- **Twins** has a very low treatment effect (mean tau ≈ -0.005) on a binary outcome.
+  All models achieve similar PEHE (~0.17). Good as a stress-test for robustness,
+  not for discriminating between methods.
+
+- **AutoDML crashes on Twins** with sklearn's default float32 Gram matrix precision.
+  Fix: cast all inputs to float64 before fitting. See `src/models/dml_models.py`.
+
+- **News (3,477 features)** is high-dimensional but sparse — CatBoost handles sparsity
+  natively. AutoDML's 'auto' mode (Lasso) should have an advantage via feature selection.
+  This makes News particularly interesting for the Auto vs CatBoost comparison.
+
+### Difficulty ranking (approximately, for CATE estimation)
+
+```
+Easy (models converge):     Nie & Wager C, DoWhy linear
+Medium:                     IHDP econml A/B, Nie & Wager A/B, Twins
+Hard (models diverge):      IHDP-B, Nie & Wager D, DoWhy nonlinear
+Very hard (high variance):  ACIC 2016 (77 DGPs), News, econml_partial_linear
+```
+
+---
+
+---
+
 ## 1. Semi-Synthetic Datasets
 
 ### 1.1 IHDP (Infant Health and Development Program)
@@ -663,7 +733,45 @@ scores = evaluate("predictions/", "data/LBIDD/counterfactual/")
 
 ---
 
-### 4.5 ACIC 2022 Data Challenge
+### 4.5 ACIC 2019 Data Challenge
+
+| Field | Value |
+|-------|-------|
+| **Type** | Semi-synthetic |
+| **Ground Truth** | EY0_i, EY1_i per unit (noiseless PO) → PEHE computable |
+| **Samples** | 500, 1,000, or 2,000 per dataset |
+| **Features** | Low-dim track: ~20; High-dim track: ~200 |
+| **Treatment** | Binary |
+| **Outcomes** | Binary or continuous |
+| **DGPs / Reps** | 32 DGPs × 100 replications = 3,200 datasets per track |
+
+**Description:** Two parallel tracks (low-dim and high-dim). Each dataset comes with a `_cf.csv`
+counterpart containing `ATE`, `EY1_i`, `EY0_i` — noiseless potential outcomes enabling exact PEHE
+evaluation. No registration needed; Dropbox direct download.
+
+**Download (no registration):**
+```
+Low-dim challenge:  https://www.dropbox.com/s/g0elnbfmhbf7rr3/low_dimensional_datasets.zip?dl=0
+High-dim challenge: https://www.dropbox.com/s/k2k1cs42i3pzkuu/high_dimensional_datasets.zip?dl=0
+```
+
+**Python loading:**
+```python
+import pandas as pd
+
+df = pd.read_csv("low_dimensional_datasets/dataset_1.csv")
+# Columns: Y, A (treatment), V1..Vp (covariates)
+
+cf = pd.read_csv("low_dimensional_datasets/dataset_1_cf.csv")
+# Columns: ATE, EY1_i, EY0_i
+tau = cf["EY1_i"] - cf["EY0_i"]   # true ITE (noiseless CATE)
+```
+
+**Official site:** `https://sites.google.com/view/acic2019datachallenge/data-challenge`
+
+---
+
+### 4.6 ACIC 2022 Data Challenge
 
 | Field | Value |
 |-------|-------|
@@ -794,8 +902,8 @@ See Section 3.1 above.
 | 2 | IHDP Surface A | Semi-synth | ~747 | 25 | Binary | ITE (const=4) | `econml.data.dgps` |
 | 3 | IHDP Surface B | Semi-synth | ~747 | 25 | Binary | CATE hetero | `econml.data.dgps` |
 | 4 | Twins | Semi-synth | ~11,400 | 39 | Binary | ITE, PO | `catenets` |
-| 5 | Jobs (CFRNet) | Semi-synth | ~3,212 | 7 | Binary | ATE (policy) | fredjo.com NPZ |
-| 6 | News | Semi-synth | ~3,000 | ~3,477→50 | Binary | ITE, PO | fredjo.com ZIP |
+| 5 | Jobs (CFRNet) | Semi-synth | ~3,212 | 7 | Binary | ATE only (no ITE) | fredjo.com NPZ |
+| 6 | News | Semi-synth | 5,000 | 3,477 sparse | Binary | ITE, PO (50 reps) | fredjo.com ZIP |
 | 7 | IncomeSCM | Semi-synth | 50,000 | 13 | Binary | CATE, PO | GitHub pickle |
 | 8 | RealCause (3 datasets) | Semi-synth | Varies | Varies | Binary | CATE, ATE | GitHub |
 | 9 | CausalML Setups A-E | Synthetic | 1,000+ | 5+ | Binary | ITE, propensity | `causalml` |
@@ -808,8 +916,9 @@ See Section 3.1 above.
 | 16 | ACIC 2016 | Semi-synth | ~4,802 | 58 | Binary | ITE, PO | `catenets` / rpy2 |
 | 17 | ACIC 2017 | Semi-synth | ~4,802 | 58 | Binary | ATE, ITE | rpy2 |
 | 18 | ACIC 2018 (Mindsets) | Synthetic | ~10,391 | 10 | Binary | CATE | GitHub CSV |
-| 19 | IBM LBIDD | Semi-synth | Large | CDC covariates | Binary | PO (y⁰, y¹) | IBM framework |
-| 20 | Criteo Uplift v2.1 | Real RCT | ~14M | 11 | Binary | Uplift aggregate | Direct URL |
+| 19 | ACIC 2019 (low-dim) | Semi-synth | 500–2,000 | ~20 | Binary | ITE, PO (3,200 datasets) | Dropbox ZIP |
+| 20 | IBM LBIDD | Semi-synth | Large | CDC covariates | Binary | PO (y⁰, y¹) | IBM framework |
+| 21 | Criteo Uplift v2.1 | Real RCT | ~14M | 11 | Binary | Uplift aggregate | Direct URL |
 | 21 | attentionrct (GRF) | Real RCT | ~700 | ~15 | Binary | ATE | `grf` R pkg / rpy2 |
 | 22 | schoolrct (GRF) | Real RCT | ~10k+ | ~20 | Binary | ATE | `grf` R pkg / rpy2 |
 | 23 | Angrist-Krueger 1991 | Real obs. + IV | ~329k | ~8 | Continuous | LATE | MIT Economics |

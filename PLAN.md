@@ -1,6 +1,6 @@
 # Implementation Plan: DML Auto vs CatBoost
 
-## Status: Phases 1–5 COMPLETE ✓ (81/81 tests passing)
+## Status: COMPLETE ✓ — all datasets benchmarked
 
 ## Architecture
 
@@ -8,17 +8,19 @@
 CausalDataset (dataclass)
     ↓
 Dataset Loaders (src/datasets/)
-    ├── ihdp.py            — 1000 reps, fredjo.com NPZ (semi-synthetic)
-    ├── twins.py           — ~11k samples, fredjo.com CSVs (semi-synthetic)
-    ├── jobs.py            — LaLonde/CFRNet, 10 splits (semi-synthetic, ATE only)
+    ├── ihdp.py            — 100 reps, fredjo.com NPZ (semi-synthetic)
+    ├── twins.py           — ~9100 train samples, fredjo.com CSVs (semi-synthetic)
+    ├── jobs.py            — LaLonde/CFRNet (excluded: no per-unit ITE)
     ├── nie_wager.py       — Setups A–D via causalml (synthetic, ITE known)
-    ├── econml_synthetic.py— IHDP surfaces A/B + partially-linear + heterogeneous
+    ├── econml_synthetic.py— IHDP surfaces A/B + partially-linear
     ├── dowhy_synthetic.py — Linear & nonlinear custom SCM (ITE/ATE known)
-    └── packt.py           — data_11 + earnings datasets (ITE known)
+    ├── packt.py           — data_11 + earnings datasets (ITE known)
+    └── acic2019.py        — 8 test datasets from ACIC 2019 challenge (ITE known)
     ↓
 Model Wrappers (src/models/dml_models.py)
-    ├── AutoDML     — CausalForestDML(model_y='auto', model_t='auto')
-    └── CatBoostDML — CausalForestDML(model_y=CatBoostRegressor, model_t=CatBoostRegressor)
+    ├── AutoDML          — CausalForestDML(model_y='auto', model_t='auto')
+    ├── CatBoostDML      — CausalForestDML(model_y=CatBoostRegressor, model_t=...)
+    └── TunedCatBoostDML — same + Optuna tuning on R-loss, 50 trials/rep
     ↓
 Evaluation (src/evaluation/metrics.py)
     ├── PEHE        — sqrt(mean((tau_pred - tau_true)^2))
@@ -28,28 +30,45 @@ Evaluation (src/evaluation/metrics.py)
     └── ATE rel. bias
     ↓
 Runner (src/run_comparison.py)
-    — streams replications, fits both models, writes CSV to results/raw/
+    — streams replications, fits all 3 models, writes CSV to results/raw/
     ↓
-Analysis (notebooks/results_analysis.py)
+Analysis (notebooks/analysis.ipynb)
     — aggregates CSVs, prints table, saves figures to results/figures/
 ```
 
-## Dataset Registry (16 datasets)
+## Dataset Registry (active in benchmark)
 
-| Key                   | n/rep  | reps | Ground truth | Download needed |
-|-----------------------|--------|------|--------------|-----------------|
-| ihdp_B                | 747    | 1000 | ITE + ATE    | Yes (fredjo.com)|
-| ihdp_A                | 747    | 1000 | ITE + ATE    | Yes (fredjo.com)|
-| ihdp_econml_A/B       | 747    | 1000 | ITE + ATE    | No (built-in)   |
-| twins                 | ~11400 | 1    | ITE + ATE    | Yes (fredjo.com)|
-| jobs                  | ~3200  | 10   | ATE only     | Yes (fredjo.com)|
-| nie_wager_A/B/C/D     | 5000   | 100  | ITE + ATE    | No (causalml)   |
-| econml_partial_linear | 2000   | 100  | ITE (CATE)   | No (built-in)   |
-| econml_heterogeneous  | 4000   | 100  | ITE + ATE    | No (built-in)   |
-| dowhy_linear          | 5000   | 100  | ATE only     | No (custom SCM) |
-| dowhy_nonlinear       | 5000   | 100  | ITE + ATE    | No (custom SCM) |
-| packt_data11          | 5000   | 1    | ITE + ATE    | Yes (GitHub)    |
-| packt_earnings        | ~1200  | 1    | ITE + ATE    | Yes (GitHub)    |
+| Key                   | n/rep  | reps | Ground truth | Source              |
+|-----------------------|--------|------|--------------|---------------------|
+| ihdp_B                | 598    | 100  | ITE + ATE    | fredjo.com NPZ      |
+| ihdp_econml_A         | 598    | 100  | ITE + ATE    | EconML built-in     |
+| ihdp_econml_B         | 598    | 100  | ITE + ATE    | EconML built-in     |
+| twins                 | ~9100  | 1    | ITE + ATE    | fredjo.com CSVs     |
+| nie_wager_A/B/C/D     | 5000   | 100  | ITE + ATE    | causalml            |
+| econml_partial_linear | 2000   | 100  | ITE          | EconML built-in     |
+| dowhy_linear          | 5000   | 100  | ATE only     | custom SCM          |
+| dowhy_nonlinear       | 5000   | 100  | ITE + ATE    | custom SCM          |
+| packt_data11          | 5000   | 1    | ITE + ATE    | Packt GitHub        |
+| packt_earnings        | ~900   | 1    | ITE + ATE    | Packt GitHub        |
+| acic2019              | ~400   | 8    | ITE + ATE    | ACIC 2019 Dropbox   |
+
+Excluded:
+- **jobs** — no per-unit ITE (observational, counterfactuals unavailable) → all metrics NaN
+- **news** — 3477 sparse TF-IDF features too domain-specific for this benchmark
+
+## Known Issues / Design Notes
+
+- **AutoDML float32 → float64 cast** (dml_models.py): sklearn Lasso precomputed Gram matrices
+  fail validation on float32 inputs (~1e-6 rounding errors). Fixed by casting X/T/Y to float64
+  before `CausalForestDML.fit()`.
+- **ACIC 2019 column naming inconsistency**: datasets 4 and 8 use `EY1`/`EY0` instead of
+  `EY1_i`/`EY0_i` in the CF files. Handled by falling back to the short form.
+- **ACIC 2019 datasets 9-10 missing** from the Dropbox archive — N_REPS capped at 8.
+- **dowhy_linear PEHE = NaN** — this dataset has only ATE-level ground truth (no per-unit tau_true);
+  expected behavior, not a bug.
+- **econml_partial_linear R² = negative** — PEHE is very large in scale (continuous treatment with
+  wide variance); ATE comparison is not meaningful here.
+- **Twins fit time** — 144s for AutoDML due to CausalForestDML using n_estimators=500 on ~9100 samples.
 
 ## Running the Comparison
 
@@ -60,40 +79,39 @@ uv run pytest
 # Quick smoke test (3 reps, no download needed)
 uv run python src/run_comparison.py --dataset nie_wager_B --n_reps 3
 
-# Full synthetic benchmark (100 reps each)
-uv run python src/run_comparison.py --dataset nie_wager_B --n_reps 100
-uv run python src/run_comparison.py --dataset econml_partial_linear --n_reps 100
-uv run python src/run_comparison.py --dataset dowhy_nonlinear --n_reps 100
+# Single dataset
+uv run python src/run_comparison.py --dataset acic2019
+uv run python src/run_comparison.py --dataset ihdp_B --n_reps 100
 
-# IHDP benchmark (1000 reps — downloads ~50MB, takes hours)
-uv run python src/run_comparison.py --dataset ihdp_B --n_reps 1000
-
-# All datasets
-uv run python src/run_comparison.py --dataset all --n_reps 100
+# All datasets (skips already-completed)
+uv run python src/run_comparison.py --dataset all --n_jobs -1 --resume
 
 # Analysis (after results are generated)
-uv run python notebooks/results_analysis.py
+uv run jupyter lab notebooks/analysis.ipynb
 ```
 
 ## Test Suite (81 tests)
 
 ```bash
-uv run pytest                         # all 81 tests + HTML coverage report
-uv run pytest tests/test_metrics.py   # metrics unit tests (22 tests)
-uv run pytest tests/test_dataset_base.py  # CausalDataset tests (16 tests)
-uv run pytest tests/test_synthetic_datasets.py  # loader tests (18 tests)
-uv run pytest tests/test_models.py    # model wrapper tests (18 tests)
-uv run pytest tests/test_integration.py  # end-to-end pipeline (7 tests)
+uv run pytest                         # all 81 tests
+uv run pytest tests/test_metrics.py   # metrics unit tests
+uv run pytest tests/test_models.py    # model wrapper tests
+uv run pytest tests/test_integration.py  # end-to-end pipeline
 ```
 
-Coverage: 53% overall | 100% on base, metrics, models, __init__ modules.
-Low coverage on network-dependent loaders (ihdp, twins, jobs, packt).
+## Completed Milestones
 
-## Stretch Goals
+- [x] Phase 1: Dataset loaders (all 14 datasets)
+- [x] Phase 2: Model wrappers (AutoDML, CatBoostDML, TunedCatBoostDML)
+- [x] Phase 3: Evaluation metrics (PEHE, CATE R², ATE bias, policy risk)
+- [x] Phase 4: Parallel runner with resume support
+- [x] Phase 5: Full benchmark run (13 active datasets, 3 models)
+- [x] Phase 6: ACIC 2019 integration and benchmark
 
-- [ ] Add ACIC 2016/2017 loader (requires rpy2 or catenets)
-- [ ] Parallelise replications with joblib (`--n_jobs`)
-- [ ] Add confidence intervals via jackknife
-- [ ] Jupyter notebook version of results_analysis.py
-- [ ] LaTeX table export
-- [ ] Add continuous treatment ihdp variant
+## Remaining Stretch Goals
+
+- [ ] Significance testing table (Wilcoxon + Bonferroni per dataset)
+- [ ] Jupyter notebook figures: boxplots, heatmaps, bar charts
+- [ ] LaTeX table export for paper
+- [ ] Add ACIC 2016/2022 loader
+- [ ] Confidence intervals via jackknife or bootstrap

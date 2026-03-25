@@ -164,14 +164,15 @@ class TestTunedCatBoostDML:
         m = TunedCatBoostDML(n_estimators=100, random_state=0)
         m._N_TRIALS = 1
 
-        # Patch study.optimize to do nothing (no trials update best_params)
+        ds = small_binary_dataset
+        # Patch study.optimize to do nothing (no completed trials → fallback defaults)
         with patch.object(optuna.Study, "optimize", lambda *a, **kw: None):
-            ds = small_binary_dataset
-            cb = m._tuned_cb(ds.X, ds.Y)
+            model_y, model_t = m._tune_joint(ds.X, ds.Y, ds.T, seed=0)
 
-        # Must return a CatBoostRegressor with the hardcoded default params
-        assert cb.get_params()["depth"] == 6
-        assert cb.get_params()["iterations"] == 500
+        # Both models must use the hardcoded default params
+        for cb in (model_y, model_t):
+            assert cb.get_params()["depth"] == 6
+            assert cb.get_params()["iterations"] == 500
 
 
 class TestModelRegistry:

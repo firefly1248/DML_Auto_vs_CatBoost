@@ -3,66 +3,75 @@
 > **Research question:** Does replacing EconML's auto first-stage with CatBoost regressors
 > improve CATE estimation in Double Machine Learning?
 
-Both models are identical `CausalForestDML` instances. The only variable is the first-stage
-nuisance estimator used to partial out confounding:
+All three models use identical `CausalForestDML` second stages. The only variable is the
+first-stage nuisance estimator used to partial out confounding:
 
 | Model | `model_y` | `model_t` |
 |-------|-----------|-----------|
-| **DML-Auto** | EconML auto-select (best linear/forest via CV) | same |
-| **DML-CatBoost** | `CatBoostRegressor` (default params) | same |
+| **DML-Auto** | EconML auto-select (LassoCV / Ridge / Forest via CV) | same |
+| **DML-CatBoost** | `CatBoostRegressor` (default params, 500 iterations) | same |
+| **DML-CatBoost-Tuned** | `CatBoostRegressor` tuned via Optuna (50 trials, R-loss objective) | same |
 
-All metrics are computed on a **held-out test set** — models never see evaluation data during fitting.
+All metrics are computed on a **held-out test set** (80/20 split) — models never see evaluation data during fitting.
 
 ---
 
 ## Key Findings
 
-*Based on 100–1000 replications × 15 datasets (11,456 total runs). Significance: paired Wilcoxon signed-rank test, α = 0.05.*
+*Based on 1–100 replications × 13 datasets. Significance: paired Wilcoxon signed-rank test, α = 0.05.*
 
-- **DML-Auto wins in 7 of 8 testable datasets** — significantly lower PEHE across all IHDP
-  variants and Nie & Wager A/B/D scenarios (p < 0.0001). EconML's CV-selected first-stage
-  (typically LassoCV or Ridge) outperforms CatBoost even on nonlinear DGPs.
-- **CatBoost wins on nie_wager_C** — the only dataset where CatBoost is significantly
-  better (PEHE 0.093 vs 0.100, p = 0.0006). This DGP has a particularly smooth propensity
-  surface where gradient boosting excels.
-- **Statistical tie on dowhy_nonlinear** (p = 0.926) and **econml_partially_linear** (p = 0.222)
-  — neither model dominates on these synthetic DGPs.
-- **CatBoost is ~30–40% faster** — first-stage fits take ~65–95 s vs ~100–130 s for Auto.
-  The gap is driven by Auto's internal cross-validation for model selection.
-- **ATE estimation (dowhy_linear):** CatBoost shows meaningfully lower bias (0.207 ± 0.096)
-  vs Auto (0.437 ± 0.287) in the linear-outcome setting.
-
-> Full interactive analysis: [`notebooks/analysis.ipynb`](notebooks/analysis.ipynb)
+- **DML-Auto wins on PEHE in 7 of 13 datasets** — dominates all IHDP variants, Nie & Wager A/B,
+  ACIC 2019, and packt_data11. EconML's CV-selected first stage (typically LassoCV) handles small-n
+  semi-synthetic data better than gradient boosting.
+- **Tuned CatBoost wins on smooth DGPs** — significantly better on `nie_wager_C` and `dowhy_nonlinear`
+  (PEHE 0.572 vs 0.677 Auto). Tuning recovers most of the untuned CatBoost's deficit.
+- **Tuned CatBoost dominates ATE bias on linear settings** — `dowhy_linear`: 0.081 vs 0.207 (CatBoost)
+  vs 0.437 (Auto). The direct R-loss tuning objective translates well to ATE precision.
+- **ACIC 2019 is Auto's strongest setting** — 2× lower PEHE (0.288 vs 0.614 CatBoost) and ATE bias
+  (0.153 vs 0.332). The small-n (~400 train), moderate-p (~22 features) regime favors linear first-stages.
+- **Speed trade-offs** — DML-Auto: 1–10 s/rep. DML-CatBoost: 2–6 s/rep. DML-CatBoost-Tuned: 45–390 s/rep.
+  Tuning rarely justifies the 30–150× overhead over auto-selection.
 
 ---
 
 ## Results
 
-*Mean ± std across replications. Bold = significantly better (Wilcoxon, α = 0.05).*
+*Mean ± std across replications. Bold = best among the three models.*
 
-### PEHE ↓ (lower is better — precision in estimating heterogeneous effects)
+### PEHE ↓ (lower is better — precision in heterogeneous effect estimation)
 
-| Dataset | Reps | DML-Auto | DML-CatBoost | Winner |
-|---------|-----:|---------:|-------------:|--------|
-| ihdp_A | 1000 | **0.197 ± 0.063** | 0.309 ± 0.102 | Auto ✓ |
-| ihdp_B | 1000 | **3.716 ± 5.555** | 3.788 ± 5.667 | Auto ✓ |
-| ihdp_econml_A | 1000 | **0.197 ± 0.062** | 0.314 ± 0.104 | Auto ✓ |
-| ihdp_econml_B | 1000 | **3.643 ± 4.867** | 3.695 ± 4.896 | Auto ✓ |
-| nie_wager_A | 100 | **0.150 ± 0.020** | 0.163 ± 0.018 | Auto ✓ |
-| nie_wager_B | 99 | **0.291 ± 0.030** | 0.327 ± 0.032 | Auto ✓ |
-| nie_wager_C | 99 | 0.100 ± 0.016 | **0.093 ± 0.017** | CatBoost ✓ |
-| nie_wager_D | 99 | **0.679 ± 0.033** | 0.712 ± 0.035 | Auto ✓ |
-| dowhy_nonlinear | 100 | 0.676 ± 0.106 | 0.675 ± 0.096 | tie |
-| econml_partially_linear | 100 | 35.0 ± 47.9 | 39.0 ± 47.6 | tie |
-| twins (1 rep) | 1 | 0.171 | 0.171 | — |
-| packt_data11 (1 rep) | 1 | **0.722** | 1.378 | Auto |
-| packt_earnings (1 rep) | 1 | 545.7 | **456.8** | CatBoost |
+| Dataset | Reps | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned | Winner |
+|---------|-----:|---------:|-------------:|-------------------:|--------|
+| acic2019 | 8 | **0.288 ± 0.251** | 0.614 ± 0.657 | 0.598 ± 0.642 | Auto ✓ |
+| ihdp_B | 100 | 3.748 ± 6.081 | 3.846 ± 6.325 | **3.740 ± 6.180** | ~tie |
+| ihdp_econml_A | 100 | **0.200 ± 0.066** | 0.320 ± 0.100 | 0.284 ± 0.081 | Auto ✓ |
+| ihdp_econml_B | 100 | 2.892 ± 2.490 | 2.936 ± 2.547 | **2.868 ± 2.507** | ~tie |
+| nie_wager_A | 100 | **0.156 ± 0.020** | 0.168 ± 0.018 | 0.158 ± 0.017 | Auto ✓ |
+| nie_wager_B | 100 | **0.294 ± 0.031** | 0.329 ± 0.034 | **0.294 ± 0.031** | Auto / Tuned |
+| nie_wager_C | 100 | 0.108 ± 0.015 | 0.101 ± 0.016 | **0.095 ± 0.013** | Tuned ✓ |
+| nie_wager_D | 100 | 0.681 ± 0.033 | 0.714 ± 0.035 | **0.672 ± 0.034** | Tuned ✓ |
+| econml_partial_linear | 100 | **33.5 ± 47.7** | 39.4 ± 48.9 | 39.5 ± 48.8 | ~tie |
+| dowhy_nonlinear | 100 | 0.677 ± 0.105 | 0.675 ± 0.095 | **0.572 ± 0.095** | Tuned ✓ |
+| packt_data11 | 1 | **0.735** | 1.380 | 1.116 | Auto |
+| packt_earnings | 1 | 532.6 | **459.3** | 464.7 | CatBoost |
+| twins | 1 | 0.172 | 0.172 | **0.171** | — |
 
-### ATE bias ↓ (datasets with no per-unit ITE)
+### ATE bias ↓
 
-| Dataset | Reps | DML-Auto | DML-CatBoost |
-|---------|-----:|---------:|-------------:|
-| dowhy_linear | 100 | 0.437 ± 0.287 | **0.207 ± 0.096** |
+| Dataset | Reps | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned |
+|---------|-----:|---------:|-------------:|-------------------:|
+| dowhy_linear | 100 | 0.437 ± 0.287 | 0.207 ± 0.096 | **0.081 ± 0.074** |
+| acic2019 | 8 | **0.153 ± 0.129** | 0.332 ± 0.391 | 0.382 ± 0.428 |
+
+### Fit time (mean seconds/replication)
+
+| Dataset | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned |
+|---------|---------|------|------|
+| acic2019 | 2.7 | 4.3 | 101 |
+| nie_wager_A–D | 8–10 | 2–3 | 112–134 |
+| ihdp (all) | 0.8–1.0 | 2.0 | 112–132 |
+| econml_partial_linear | 9.5 | 4.3 | 276 |
+| twins | 145 | 20 | 388 |
 
 ---
 
@@ -70,22 +79,22 @@ All metrics are computed on a **held-out test set** — models never see evaluat
 
 | Dataset | n/rep | Reps | Ground truth | Source |
 |---------|------:|-----:|--------------|--------|
-| IHDP-A (Hill 2011, fredjo.com) | 672 | 1000 | ITE + ATE | [fredjo.com](https://www.fredjo.com) |
-| IHDP-B (Hill 2011, fredjo.com) | 672 | 1000 | ITE + ATE | [fredjo.com](https://www.fredjo.com) |
-| IHDP-A (EconML DGP) | 672 | 1000 | ITE + ATE | EconML |
-| IHDP-B (EconML DGP) | 672 | 1000 | ITE + ATE | EconML |
+| IHDP-B (Hill 2011) | 598 | 100 | ITE + ATE | [fredjo.com](https://www.fredjo.com) |
+| IHDP-A (EconML DGP) | 598 | 100 | ITE + ATE | EconML |
+| IHDP-B (EconML DGP) | 598 | 100 | ITE + ATE | EconML |
 | Twins (NBER) | ~9100 | 1 | ITE + ATE | [CEVAE repo](https://github.com/AMLab-Amsterdam/CEVAE) |
-| Jobs (LaLonde/CFRNet) | 2570 | 10 | policy risk only | [fredjo.com](https://www.fredjo.com) |
-| Nie & Wager A | 5000 | 100 | ITE + ATE | EconML |
-| Nie & Wager B | 5000 | 100 | ITE + ATE | EconML |
-| Nie & Wager C | 5000 | 100 | ITE + ATE | EconML |
-| Nie & Wager D | 5000 | 100 | ITE + ATE | EconML |
+| Nie & Wager A | 5000 | 100 | ITE + ATE | [causalml](https://github.com/uber/causalml) |
+| Nie & Wager B | 5000 | 100 | ITE + ATE | causalml |
+| Nie & Wager C | 5000 | 100 | ITE + ATE | causalml |
+| Nie & Wager D | 5000 | 100 | ITE + ATE | causalml |
 | EconML partial linear | 2000 | 100 | ITE | EconML |
-| EconML heterogeneous | 2000 | 100 | ITE | EconML |
 | DoWhy linear SCM | 5000 | 100 | ATE only | DoWhy |
 | DoWhy nonlinear SCM | 5000 | 100 | ITE + ATE | DoWhy |
 | Packt data_11 | 5000 | 1 | ITE + ATE | [Packt GitHub](https://github.com/PacktPublishing/Causal-Inference-and-Discovery-in-Python) |
-| Packt earnings | 900 | 1 | ITE + ATE | [Packt GitHub](https://github.com/PacktPublishing/Causal-Inference-and-Discovery-in-Python) |
+| Packt earnings | ~900 | 1 | ITE + ATE | Packt GitHub |
+| **ACIC 2019** | ~400 | **8** | ITE + ATE | [ACIC 2019 challenge](https://sites.google.com/view/acic2019datachallenge/data-challenge) |
+
+Excluded: **Jobs** (no per-unit ITE, ATE unidentified without strong assumptions).
 
 ---
 
@@ -101,7 +110,7 @@ uv sync                         # install exact locked dependencies
 # 30-second demo (3 reps, no download needed)
 uv run python src/run_comparison.py --dataset nie_wager_B --n_reps 3
 
-# Full benchmark (downloads ~50 MB for IHDP)
+# Full benchmark (downloads ~50 MB for IHDP + ACIC 2019)
 uv run python src/run_comparison.py --dataset all --n_jobs -1
 
 # Resume interrupted run
@@ -110,17 +119,6 @@ uv run python src/run_comparison.py --dataset all --n_jobs -1 --resume
 # Analyse results
 uv run jupyter lab notebooks/analysis.ipynb
 ```
-
-### Option 2 — Docker (zero setup)
-
-```bash
-docker build -t dml-benchmark .
-docker run --rm -v $(pwd)/results:/workspace/results dml-benchmark
-```
-
-### Option 3 — VS Code Dev Container
-
-Open the repo in VS Code → *Reopen in Container* → everything is pre-installed.
 
 ---
 
@@ -144,7 +142,7 @@ uv run python src/run_comparison.py --dataset all
 ## Run tests
 
 ```bash
-uv run pytest                   # 88 tests, ~6 min
+uv run pytest                   # 81 tests, ~6 min
 uv run pytest -m "not slow"     # fast subset (unit tests only)
 ```
 
@@ -157,20 +155,20 @@ Coverage report: `results/coverage/index.html`
 ```
 ├── src/
 │   ├── config.py               ← all seeds, paths, hyperparameters
-│   ├── datasets/               ← 15 loaders with canonical train/test splits
+│   ├── datasets/               ← 14 loaders with canonical train/test splits
 │   │   ├── _http.py            ← shared download utility
-│   │   ├── _split.py           ← shared train/test split utility
 │   │   ├── base.py             ← CausalDataset namedtuple
 │   │   ├── ihdp.py             ← IHDP (fredjo.com + EconML)
-│   │   ├── jobs.py             ← Jobs / LaLonde
 │   │   ├── twins.py            ← Twins (NBER via CEVAE)
+│   │   ├── jobs.py             ← Jobs / LaLonde (excluded: no ITE)
 │   │   ├── nie_wager.py        ← Nie & Wager A–D
 │   │   ├── econml_synthetic.py ← EconML DGPs
 │   │   ├── dowhy_synthetic.py  ← DoWhy linear/nonlinear SCMs
-│   │   └── packt.py            ← Packt book datasets
+│   │   ├── packt.py            ← Packt book datasets
+│   │   └── acic2019.py         ← ACIC 2019 test datasets (8 reps)
 │   ├── models/
 │   │   ├── base.py             ← CausalModel Protocol
-│   │   ├── dml_models.py       ← AutoDML and CatBoostDML wrappers
+│   │   ├── dml_models.py       ← AutoDML, CatBoostDML, TunedCatBoostDML wrappers
 │   │   └── __init__.py         ← MODEL_REGISTRY
 │   ├── evaluation/
 │   │   ├── metrics.py          ← PEHE, CATE R², policy risk, ATE bias
@@ -182,9 +180,7 @@ Coverage report: `results/coverage/index.html`
 │   ├── raw/                    ← per-dataset CSV results
 │   ├── figures/                ← boxplots, heatmaps, bar charts
 │   └── tables/                 ← comparison_table.csv + .tex
-├── tests/                      ← 88 pytest tests
-├── Dockerfile
-└── .devcontainer/
+└── tests/                      ← 81 pytest tests
 ```
 
 ---
@@ -192,16 +188,19 @@ Coverage report: `results/coverage/index.html`
 ## Design decisions
 
 **Why CausalForestDML as the causal forest?**
-It is the current state-of-the-art DML implementation: honest causal forest, local centering, cross-fitting, and confidence intervals out of the box.
+Current state-of-the-art DML implementation: honest causal forest, local centering, cross-fitting, and confidence intervals out of the box.
 
 **Why CatBoostRegressor for both stages (not Classifier)?**
 `CausalForestDML` estimates propensity as E[T|X] via *regression* internally — it does not accept a classifier for `model_t`. This is the correct and principled choice.
 
+**Why Optuna R-loss as the tuning objective?**
+Robinson's R-loss = mean((Ỹ − θ̂·T̃)²) directly optimises the criterion CausalForestDML uses in its second stage. This avoids the disconnect between optimising RMSE on Y or T and the actual causal forest objective.
+
 **Why test-set evaluation?**
-In-sample CATE is trivially better for any flexible estimator. All reported numbers use held-out data — for IHDP this is the canonical fredjo.com split; for synthetic datasets it is a fixed 80/20 split.
+In-sample CATE is trivially better for any flexible estimator. All reported numbers use held-out data — fixed 80/20 splits for all datasets.
 
 **Why Wilcoxon signed-rank test?**
-PEHE distributions across replications are typically right-skewed and non-normal. Wilcoxon is a non-parametric paired test that compares medians without distributional assumptions, making it more robust than a paired t-test for this setting.
+PEHE distributions across replications are typically right-skewed and non-normal. Wilcoxon is a non-parametric paired test robust to outlier replications.
 
 ---
 

@@ -22,8 +22,9 @@ for _d in (RAW_DIR, FIGURES_DIR, TABLES_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 # ── Model defaults ────────────────────────────────────────────────────────────
-DML_N_ESTIMATORS: int = 4000   # CausalForestDML trees
-CB_ITERATIONS:    int = 500    # CatBoost first-stage iterations
+DML_N_ESTIMATORS: int = 500    # CausalForestDML trees (4000 causes OOM on 24GB with n_jobs=4)
+CB_ITERATIONS:    int = 500    # CatBoost first-stage iterations (untuned)
+CB_TUNE_TRIALS:   int = 50     # Optuna trials per first-stage model (TunedCatBoostDML)
 
 # ── Experiment defaults ───────────────────────────────────────────────────────
 DEFAULT_TEST_FRACTION: float = 0.20
@@ -41,7 +42,7 @@ N_REPS: dict[str, int] = {
     "ihdp_econml_A":         100,
     "ihdp_econml_B":         100,
     "twins":                 1,
-    "jobs":                  10,
+    # "jobs" excluded: tau_true=None (observational, no counterfactuals) → all metrics NaN
     "nie_wager_A":           100,
     "nie_wager_B":           100,
     "nie_wager_C":           100,
@@ -52,6 +53,8 @@ N_REPS: dict[str, int] = {
     "dowhy_nonlinear":       100,
     "packt_data11":          1,
     "packt_earnings":        1,
+    # "news" excluded: 3477 sparse TF-IDF features — too domain-specific for this benchmark
+    "acic2019":              10,
 }
 
 # ── Model labels for plots ────────────────────────────────────────────────────

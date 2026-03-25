@@ -7,6 +7,8 @@ from src.datasets.nie_wager import load_nie_wager, load_all_nie_wager_setups
 from src.datasets.econml_synthetic import load_ihdp_econml, load_partially_linear, load_make_heterogeneous
 from src.datasets.dowhy_synthetic import load_dowhy_linear, load_dowhy_nonlinear
 from src.datasets.packt import load_packt_data11, load_packt_earnings
+from src.datasets.news import load_news
+from src.datasets.acic2019 import load_acic2019
 
 __all__ = [
     "CausalDataset",
@@ -22,6 +24,8 @@ __all__ = [
     "load_dowhy_nonlinear",
     "load_packt_data11",
     "load_packt_earnings",
+    "load_news",
+    "load_acic2019",
 ]
 
 # Registry: dataset_name -> (loader_fn, default_kwargs)
@@ -41,4 +45,6 @@ DATASET_REGISTRY = {
     "dowhy_nonlinear":       (load_dowhy_nonlinear,    {"n_reps": 100}),
     "packt_data11":          (load_packt_data11,       {"interaction": True}),
     "packt_earnings":        (load_packt_earnings,     {}),
+    # "news" excluded: see config.py comment
+    "acic2019":              (load_acic2019,           {"n_reps": 10}),
 }
