@@ -14,6 +14,14 @@ first-stage nuisance estimator used to partial out confounding:
 
 All metrics are computed on a **held-out test set** (80/20 split) — models never see evaluation data during fitting.
 
+> **Note on small datasets:** `DML-CatBoost-Tuned` is only evaluated on datasets with
+> n\_train ≥ 600 (see `CB_TUNE_MIN_N` in `config.py`). Experiments showed that 50-trial
+> Optuna tuning is unreliable below this threshold: R-loss estimates are too noisy for
+> the TPE surrogate to converge, and CausalForestDML itself becomes numerically unstable
+> (catastrophic R² on ACIC 2019, n≈320; no improvement over single-split on IHDP
+> with LOO-like 15-fold CV). On small-n datasets the two-way comparison (Auto vs
+> CatBoost) is more informative. See `PLAN.md §"Small-n exclusion"` for full analysis.
+
 ---
 
 ## Key Findings
@@ -42,10 +50,10 @@ All metrics are computed on a **held-out test set** (80/20 split) — models nev
 
 | Dataset | Reps | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned | Winner |
 |---------|-----:|---------:|-------------:|-------------------:|--------|
-| acic2019 | 8 | **0.288 ± 0.251** | 0.614 ± 0.657 | 0.598 ± 0.642 | Auto ✓ |
-| ihdp_B | 100 | 3.748 ± 6.081 | 3.846 ± 6.325 | **3.740 ± 6.180** | ~tie |
-| ihdp_econml_A | 100 | **0.200 ± 0.066** | 0.320 ± 0.100 | 0.284 ± 0.081 | Auto ✓ |
-| ihdp_econml_B | 100 | 2.892 ± 2.490 | 2.936 ± 2.547 | **2.868 ± 2.507** | ~tie |
+| acic2019 | 8 | **0.288 ± 0.251** | 0.614 ± 0.657 | — ¹ | Auto ✓ |
+| ihdp_B | 100 | **3.748 ± 6.081** | 3.846 ± 6.325 | — ¹ | Auto |
+| ihdp_econml_A | 100 | **0.200 ± 0.066** | 0.320 ± 0.100 | — ¹ | Auto ✓ |
+| ihdp_econml_B | 100 | **2.892 ± 2.490** | 2.936 ± 2.547 | — ¹ | Auto |
 | nie_wager_A | 100 | **0.156 ± 0.020** | 0.168 ± 0.018 | 0.158 ± 0.017 | Auto ✓ |
 | nie_wager_B | 100 | **0.294 ± 0.031** | 0.329 ± 0.034 | **0.294 ± 0.031** | Auto / Tuned |
 | nie_wager_C | 100 | 0.108 ± 0.015 | 0.101 ± 0.016 | **0.095 ± 0.013** | Tuned ✓ |
@@ -61,17 +69,19 @@ All metrics are computed on a **held-out test set** (80/20 split) — models nev
 | Dataset | Reps | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned |
 |---------|-----:|---------:|-------------:|-------------------:|
 | dowhy_linear | 100 | 0.437 ± 0.287 | 0.207 ± 0.096 | **0.081 ± 0.074** |
-| acic2019 | 8 | **0.153 ± 0.129** | 0.332 ± 0.391 | 0.382 ± 0.428 |
+| acic2019 | 8 | **0.153 ± 0.129** | 0.332 ± 0.391 | — ¹ |
 
 ### Fit time (mean seconds/replication)
 
 | Dataset | DML-Auto | DML-CatBoost | DML-CatBoost-Tuned |
 |---------|---------|------|------|
-| acic2019 | 2.7 | 4.3 | 101 |
+| acic2019 | 2.7 | 4.3 | — ¹ |
 | nie_wager_A–D | 8–10 | 2–3 | 112–134 |
-| ihdp (all) | 0.8–1.0 | 2.0 | 112–132 |
+| ihdp (all) | 0.8–1.0 | 2.0 | — ¹ |
 | econml_partial_linear | 9.5 | 4.3 | 276 |
 | twins | 145 | 20 | 388 |
+
+> ¹ `DML-CatBoost-Tuned` not evaluated: n\_train < 600. See note above and `PLAN.md §"Small-n exclusion"`.
 
 ---
 
@@ -142,7 +152,7 @@ uv run python src/run_comparison.py --dataset all
 ## Run tests
 
 ```bash
-uv run pytest                   # 81 tests, ~6 min
+uv run pytest                   # 97 tests, ~3.5 min
 uv run pytest -m "not slow"     # fast subset (unit tests only)
 ```
 
@@ -180,7 +190,7 @@ Coverage report: `results/coverage/index.html`
 │   ├── raw/                    ← per-dataset CSV results
 │   ├── figures/                ← boxplots, heatmaps, bar charts
 │   └── tables/                 ← comparison_table.csv + .tex
-└── tests/                      ← 81 pytest tests
+└── tests/                      ← 97 pytest tests
 ```
 
 ---

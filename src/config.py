@@ -25,6 +25,15 @@ for _d in (RAW_DIR, FIGURES_DIR, TABLES_DIR):
 DML_N_ESTIMATORS: int = 500    # CausalForestDML trees (4000 causes OOM on 24GB with n_jobs=4)
 CB_ITERATIONS:    int = 500    # CatBoost first-stage iterations (untuned)
 CB_TUNE_TRIALS:   int = 50     # Optuna trials per first-stage model (TunedCatBoostDML)
+CB_THREAD_COUNT:  int = 2      # CatBoost internal threads in TunedCatBoostDML; limits
+                               # per-worker CPU usage when n_jobs > 1 in the outer runner.
+CB_TUNE_MIN_N:    int = 600   # Minimum training-set size for TunedCatBoostDML.
+                               # Datasets with n_train < CB_TUNE_MIN_N are excluded from
+                               # tuned model evaluation: experiments showed that 50-trial
+                               # Optuna tuning on small n is unreliable — R-loss estimates
+                               # are too noisy for the TPE surrogate to converge, and
+                               # CausalForestDML itself becomes unstable (catastrophic R²
+                               # on ACIC 2019, n≈320). See PLAN.md §"Small-n exclusion".
 
 # ── Experiment defaults ───────────────────────────────────────────────────────
 DEFAULT_TEST_FRACTION: float = 0.20
@@ -54,7 +63,7 @@ N_REPS: dict[str, int] = {
     "packt_data11":          1,
     "packt_earnings":        1,
     # "news" excluded: 3477 sparse TF-IDF features — too domain-specific for this benchmark
-    "acic2019":              10,
+    "acic2019":              8,   # datasets 9–10 absent from Dropbox archive
 }
 
 # ── Model labels for plots ────────────────────────────────────────────────────

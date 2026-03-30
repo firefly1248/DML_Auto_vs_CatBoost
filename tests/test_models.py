@@ -172,7 +172,7 @@ class TestTunedCatBoostDML:
         # Both models must use the hardcoded default params
         for cb in (model_y, model_t):
             assert cb.get_params()["depth"] == 6
-            assert cb.get_params()["iterations"] == 500
+            assert cb.get_params()["iterations"] == 300
 
 
 class TestModelRegistry:

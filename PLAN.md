@@ -56,6 +56,35 @@ Excluded:
 - **jobs** — no per-unit ITE (observational, counterfactuals unavailable) → all metrics NaN
 - **news** — 3477 sparse TF-IDF features too domain-specific for this benchmark
 
+## Small-n exclusion: TunedCatBoostDML not evaluated on datasets with n_train < 600
+
+**Decision:** `tuned_catboost_dml` is skipped for any dataset whose training split has
+fewer than `CB_TUNE_MIN_N = 600` samples (IHDP variants: n≈478; ACIC 2019: n≈320).
+
+**Motivation (empirical):** We tried three tuning regimes on these datasets and all failed:
+
+1. **Single val split** (original): for n≈320 (ACIC 2019) the val set (~80 samples)
+   is too small for a stable R-loss estimate. Two of 8 ACIC reps produced
+   R² = −2.5 × 10¹² and −4.6 × 10¹², making the mean meaningless.
+
+2. **CMA-ES, 8D search space** (first attempt): catastrophic R² = −773 billion average
+   on ACIC 2019. CMA-ES cannot converge in 8D with only 50 trials on a noisy objective.
+
+3. **TPE + many-fold CV (15 folds for IHDP)**: switching to LOO-like CV stabilised
+   the R-loss estimate but did not improve PEHE — early ihdp_econml_A results
+   (32 reps) gave mean PEHE ≈ 0.308 vs 0.289 with single split, while being
+   10× slower (~1000 s/rep vs ~90 s/rep). The many folds reduce the inner
+   training set per fold, causing CatBoost to stop earlier and fit weaker models.
+
+**Root causes:** (a) CausalForestDML with n_estimators=500 is itself unstable on n≈320
+(honest splitting + subsampling leaves too few samples per leaf); (b) 50 Optuna trials
+cannot explore even a 4D space reliably when the objective variance exceeds the signal.
+
+**Conclusion:** Automated hyperparameter tuning requires a minimum sample size to be
+meaningful. For n < 600, the two untuned models (AutoDML and CatBoostDML) are the
+appropriate comparison; AutoDML (LassoCV) is consistently better in this regime.
+The filter is enforced in `run_comparison.py` and documented in `config.py`.
+
 ## Known Issues / Design Notes
 
 - **AutoDML float32 → float64 cast** (dml_models.py): sklearn Lasso precomputed Gram matrices
@@ -90,10 +119,10 @@ uv run python src/run_comparison.py --dataset all --n_jobs -1 --resume
 uv run jupyter lab notebooks/analysis.ipynb
 ```
 
-## Test Suite (81 tests)
+## Test Suite (97 tests)
 
 ```bash
-uv run pytest                         # all 81 tests
+uv run pytest                         # all 97 tests
 uv run pytest tests/test_metrics.py   # metrics unit tests
 uv run pytest tests/test_models.py    # model wrapper tests
 uv run pytest tests/test_integration.py  # end-to-end pipeline

@@ -36,6 +36,25 @@ DML_Auto_vs_Catboost/
 - Evaluation metrics: PEHE (sqrt of mean squared error of ITE), ATE bias, R-loss
 - Reproducibility: fix all random seeds via `src/utils/seed.py`
 
+## TunedCatBoostDML — Tuning Protocol
+- **Objective: Robinson's R-loss** (not RMSE) evaluated via **adaptive CV**.
+  R-loss = mean((Ỹ − θ̂·T̃)²) where θ̂ = Ỹ·T̃ / T̃² is the constant CATE estimate.
+  This directly optimises the criterion CausalForestDML uses in its second stage.
+- **Separate hyperparameters** for `model_y` and `model_t` — 8 params total.
+  Outcome model (continuous Y) and treatment model (often binary T) benefit from
+  different tree depths and regularisation strengths.
+- **Search space** (per model): `depth` ∈ [4,10], `learning_rate` ∈ [0.01,0.3] (log),
+  `l2_leaf_reg` ∈ [0.5,10] (log), `min_data_in_leaf` ∈ [5,50].
+- **Sampler: TPESampler** — builds a Parzen-estimator surrogate; robust to noisy
+  objectives and handles the 8D space well with 50 trials.
+- **Pruner: MedianPruner** — receives per-fold R-loss via `trial.report()` after each
+  CV fold; prunes clearly inferior trials early.
+- **Adaptive CV**: n ≥ 600 → 3-fold CV; n < 600 → up to 20 folds (LOO-like).
+  In practice TunedCatBoostDML is only run for n ≥ `CB_TUNE_MIN_N` (see `config.py`).
+- **Early stopping** (within each fold's inner hold-out): `od_type="IncToDec"`, `od_wait=50`.
+  The mean `best_iteration_` across folds is used for the final unfitted models.
+- **Number of trials**: `CB_TUNE_TRIALS` (see `src/config.py`, default 50).
+
 ## Important Conventions
 - Python 3.11+
 - All paths relative to project root

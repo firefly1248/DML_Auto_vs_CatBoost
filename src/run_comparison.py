@@ -34,6 +34,7 @@ from loguru import logger
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from src.config import (
+    CB_TUNE_MIN_N,
     DEFAULT_N_JOBS,
     GLOBAL_SEED,
     N_REPS,
@@ -230,7 +231,13 @@ def run_dataset(
     # Build work list
     work: list[tuple[CausalDataset, str]] = []
     for ds in loader_fn(**kwargs):
+        n_train = len(ds.X)
         for model_name in models:
+            if model_name == "tuned_catboost_dml" and n_train < CB_TUNE_MIN_N:
+                # TunedCatBoostDML is excluded for small datasets: with n_train < CB_TUNE_MIN_N
+                # the 50-trial Optuna search cannot converge reliably (noisy R-loss estimates,
+                # CausalForestDML instability). See config.py CB_TUNE_MIN_N and PLAN.md.
+                continue
             if (model_name, ds.replication_id) not in done:
                 work.append((ds, model_name))
 
